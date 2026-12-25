@@ -23,7 +23,7 @@ static const char *TAG = "motor";
 // ---- PWM config ----
 #define PWM_FREQ_HZ   5000      // L293D switches slowly, so keep this low
 #define PWM_RES       LEDC_TIMER_10_BIT
-#define PWM_MAX       1023
+#define PWM_MAX       1024
 
 static pcnt_unit_handle_t pcnt_unit = NULL;
 
@@ -116,16 +116,23 @@ static void run_phase(const char *name, int speed, int duration_ms)
     motor_set(speed);
     int last = 0;
     pcnt_unit_get_count(pcnt_unit, &last);
-    for (int t = 0; t < duration_ms; t += 200) {
-        vTaskDelay(pdMS_TO_TICKS(200));
+    for (int t = 0; t < duration_ms; t += 50) {
+        vTaskDelay(pdMS_TO_TICKS(50));
         int now = 0;
         pcnt_unit_get_count(pcnt_unit, &now);
-        // counts per 200 ms -> counts per second
-        ESP_LOGI(TAG, "count=%d  rate=%d counts/s", now, (now - last) * 5);
+        // counts per 50 ms -> counts per second
+        ESP_LOGI(TAG, "count=%d  rate=%d counts/s", now, (now - last) * 20);
+
+        // Fault 1: motor is on but the encoder isn't counting (skip first 200 ms for spin-up)
+        if (t >= 200 && abs(now - last) <= 2) {
+            motor_set(0);
+            ESP_LOGE(TAG, "FAULT: encoder lost, motor off until reset");
+            while (1) vTaskDelay(pdMS_TO_TICKS(1000));
+        }
         last = now;
     }
     motor_set(0);
-    vTaskDelay(pdMS_TO_TICKS(500));
+    vTaskDelay(pdMS_TO_TICKS(1000));
 }
 
 void app_main(void)
@@ -134,7 +141,7 @@ void app_main(void)
     encoder_init();
 
     while (1) {
-        run_phase("forward 100%", 1023, 2000);
-        run_phase("reverse 100%", -1023, 2000);
+        run_phase("forward 100%", PWM_MAX, 2000);
+        run_phase("reverse 100%", -PWM_MAX, 2000);
     }
 }
